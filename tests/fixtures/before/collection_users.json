@@ -1,0 +1,60 @@
+{
+  "data": [
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1101",
+      "Properties": {
+        "name": "ALICE@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "displayname": "Alice Example",
+        "enabled": true,
+        "highvalue": false
+      },
+      "Aces": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1102",
+      "Properties": {
+        "name": "BOB@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "displayname": "Bob Example",
+        "enabled": true,
+        "highvalue": false
+      },
+      "Aces": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1103",
+      "Properties": {
+        "name": "CAROL@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "displayname": "Carol Example",
+        "enabled": true,
+        "highvalue": false
+      },
+      "Aces": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1104",
+      "Properties": {
+        "name": "DAVE@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "displayname": "Dave Example",
+        "enabled": true,
+        "highvalue": false
+      },
+      "Aces": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1105",
+      "Properties": {
+        "name": "ERIN@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "displayname": "Erin Example",
+        "enabled": true,
+        "highvalue": false
+      },
+      "Aces": []
+    }
+  ],
+  "meta": {"type": "users", "count": 5, "version": 3}
+}

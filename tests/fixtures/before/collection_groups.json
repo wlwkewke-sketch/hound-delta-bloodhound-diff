@@ -1,0 +1,87 @@
+{
+  "data": [
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-512",
+      "Properties": {
+        "name": "DOMAIN ADMINS@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "highvalue": true,
+        "sid": "S-1-5-21-1111111111-2222222222-3333333333-512"
+      },
+      "Aces": [
+        {
+          "PrincipalSID": "S-1-5-21-1111111111-2222222222-3333333333-1202",
+          "PrincipalType": "Group",
+          "RightName": "AddMember"
+        },
+        {
+          "PrincipalSID": "S-1-5-21-1111111111-2222222222-3333333333-1203",
+          "PrincipalType": "Group",
+          "RightName": "GenericWrite"
+        }
+      ],
+      "Members": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1201",
+      "Properties": {
+        "name": "SERVICEDESK@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "highvalue": false
+      },
+      "Aces": [],
+      "Members": [
+        {
+          "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1101",
+          "ObjectType": "User"
+        },
+        {
+          "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1104",
+          "ObjectType": "User"
+        }
+      ]
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1202",
+      "Properties": {
+        "name": "HELPDESKADMINS@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "highvalue": false
+      },
+      "Aces": [
+        {
+          "PrincipalSID": "S-1-5-21-1111111111-2222222222-3333333333-1201",
+          "PrincipalType": "Group",
+          "RightName": "GenericAll"
+        }
+      ],
+      "Members": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1203",
+      "Properties": {
+        "name": "LEGACYOPS@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "highvalue": false
+      },
+      "Aces": [],
+      "Members": [
+        {
+          "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1102",
+          "ObjectType": "User"
+        }
+      ]
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-1204",
+      "Properties": {
+        "name": "PROJECTGROUP@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "highvalue": false
+      },
+      "Aces": [],
+      "Members": []
+    }
+  ],
+  "meta": {"type": "groups", "count": 5, "version": 3}
+}

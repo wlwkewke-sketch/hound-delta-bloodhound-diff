@@ -1,0 +1,31 @@
+{
+  "data": [
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-2101",
+      "Properties": {
+        "name": "WS01@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "operatingsystem": "Windows 11 Pro",
+        "highvalue": false
+      },
+      "Aces": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1111111111-2222222222-3333333333-2102",
+      "Properties": {
+        "name": "SRV01@EXAMPLE.LOCAL",
+        "domain": "EXAMPLE.LOCAL",
+        "operatingsystem": "Windows Server 2022",
+        "highvalue": false
+      },
+      "Aces": [
+        {
+          "PrincipalSID": "S-1-5-21-1111111111-2222222222-3333333333-1203",
+          "PrincipalType": "Group",
+          "RightName": "GenericWrite"
+        }
+      ]
+    }
+  ],
+  "meta": {"type": "computers", "count": 2, "version": 3}
+}
