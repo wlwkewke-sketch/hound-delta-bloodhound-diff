@@ -954,7 +954,7 @@ def _ingest_zip(collection: Collection, label: str, path: Path) -> int:
                 payload = json.loads(raw.decode("utf-8-sig"))
             except (
                 UnicodeDecodeError,
-                json.JSONDecodeError,
+                ValueError,  # also an integer literal over sys.get_int_max_str_digits()
                 RecursionError,
             ) as exc:
                 collection.warnings.append(f"{label}: {member} skipped: {exc}")
@@ -998,7 +998,7 @@ def parse_collection(inputs: list[Path], label: str) -> Collection:
         except (
             OSError,
             UnicodeDecodeError,
-            json.JSONDecodeError,
+            ValueError,  # also an integer literal over sys.get_int_max_str_digits()
             RecursionError,
         ) as exc:
             collection.warnings.append(f"{label}: {file_label} skipped: {exc}")

@@ -1,6 +1,7 @@
 """Parser tests: legacy and CE shapes, tolerance, malformed input."""
 
 import json
+import zipfile
 
 import pytest
 from conftest import (
@@ -115,6 +116,42 @@ def test_malformed_file_skipped_with_single_warning(tmp_path):
     broken = tmp_path / "x_groups.json"
     broken.write_text("{not json", encoding="utf-8")
     collection = parse_collection([good, broken], "Test")
+    assert "ALICE@EXAMPLE.LOCAL" in {
+        node.name for node in collection.nodes.values()
+    }
+    assert len([w for w in collection.warnings if "x_groups.json" in w]) == 1
+
+
+_ALICE_USERS = {
+    "data": [
+        {
+            "ObjectIdentifier": "S-1-5-21-1-2-3-1101",
+            "Properties": {"name": "ALICE@EXAMPLE.LOCAL"},
+        }
+    ],
+    "meta": {"type": "users"},
+}
+_OVERLONG_INT_DOC = '{"data": [], "n": ' + "1" * 5000 + "}"
+
+
+def test_overlong_integer_file_skipped_not_a_crash(tmp_path):
+    # json raises a bare ValueError for integers over sys.get_int_max_str_digits().
+    good = _write_json(tmp_path / "x_users.json", _ALICE_USERS)
+    broken = tmp_path / "x_groups.json"
+    broken.write_text(_OVERLONG_INT_DOC, encoding="utf-8")
+    collection = parse_collection([good, broken], "Test")
+    assert "ALICE@EXAMPLE.LOCAL" in {
+        node.name for node in collection.nodes.values()
+    }
+    assert len([w for w in collection.warnings if "x_groups.json" in w]) == 1
+
+
+def test_overlong_integer_zip_member_skipped_not_a_crash(tmp_path):
+    archive = tmp_path / "collection.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("x_users.json", json.dumps(_ALICE_USERS))
+        zf.writestr("x_groups.json", _OVERLONG_INT_DOC)
+    collection = parse_collection([archive], "Zip")
     assert "ALICE@EXAMPLE.LOCAL" in {
         node.name for node in collection.nodes.values()
     }
