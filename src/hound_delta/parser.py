@@ -28,13 +28,13 @@ ACE rights (principal -> object), local group rights on computers
 ``PSRemoteUsers`` -> ``CanPSRemote``, ``DCOMUsers`` -> ``ExecuteDCOM``, all
 principal -> computer), ``AllowedToAct`` (listed principal -> computer),
 ``AllowedToDelegate`` (principal -> computer), sessions (computer ->
-user), SID history (old SID -> object) and domain trusts (trusted domain
--> trusting domain, from the trust direction). ``SPNTargets`` are not
-traversed: they describe where a service account has a service, not a
-privilege step toward a target. Accounts are also linked to Everyone
-and Authenticated Users (and domain users to their Domain Users group)
-when an edge from such an implicit principal is present, since that
-membership is never listed in an export.
+user), SID history (object -> the object whose SID it carries) and domain
+trusts (trusted domain -> trusting domain, from the trust direction).
+``SPNTargets`` are not traversed: they describe where a service account
+has a service, not a privilege step toward a target. Accounts are also
+linked to Everyone and Authenticated Users (and domain users to their
+Domain Users group) when an edge from such an implicit principal is
+present, since that membership is never listed in an export.
 """
 
 from __future__ import annotations
@@ -607,11 +607,14 @@ def _add_entry_edges(
         if ref_id:
             _add_edge(collection, ref_id, node.object_id, "AllowedToAct", ref_type)
 
-    # SID history: historic SID -> this object.
+    # SID history: this object carries the listed SID(s) in its
+    # sIDHistory, so it effectively holds rights of the listed object.
+    # The edge therefore runs this object -> listed object, and a path
+    # from this object continues through whatever the listed object controls.
     for item in _as_ref_list(_field(lowered, props, "hassidhistory", "sidhistory")):
         ref_id, ref_type = _ref_id_and_type(item)
         if ref_id:
-            _add_edge(collection, ref_id, node.object_id, "SIDHistory", ref_type)
+            _add_edge(collection, node.object_id, ref_id, "SIDHistory", "", ref_type)
 
     # Sessions embedded on a computer (or, rarely, on a user): the
     # computer holding the session -> the signed-on user.

@@ -20,6 +20,7 @@ from hound_delta.parser import (
 )
 from hound_delta.paths import (
     STATUS_FIXED,
+    STATUS_NEW,
     STATUS_STILL,
     diff_collections,
     explain_chain,
@@ -28,6 +29,7 @@ from hound_delta.paths import (
 
 DOMAIN_SID = "S-1-5-21-1-2-3"
 AUTH_USERS_SID = "S-1-5-11"
+TEAM_SID = "S-1-5-21-1-2-3-1201"
 
 
 def _write_json(path, payload):
@@ -102,6 +104,266 @@ def test_genericread_bridge_is_not_a_path():
     after = _collection("After", nodes, [])
     result = diff_collections(before, after)
     assert result.paths == []
+
+
+def test_replication_pair_beats_genericwrite_on_the_same_pair():
+    before = _domain_collection(
+        "Before", ["GetChanges", "GetChangesAll", "GenericWrite"]
+    )
+    after = _domain_collection("After", [])
+    (record,) = diff_collections(before, after).paths
+    assert record.edge_labels == ("DCSync",)
+    assert record.severity == "CRITICAL"
+
+    before = _domain_collection(
+        "Before", ["GetChanges", "GetChangesAll", "GenericAll"]
+    )
+    (record,) = diff_collections(before, after).paths
+    assert record.severity == "CRITICAL"
+    # The synthesized pair does not displace an existing top right.
+    assert record.edge_labels == ("GenericAll",)
+
+
+def _enabled_transition_collections(before_enabled, after_enabled):
+    def build(label, enabled):
+        nodes = [
+            Node(
+                ALICE_SID,
+                "ALICE@EXAMPLE.LOCAL",
+                "User",
+                properties={"enabled": enabled},
+            ),
+            Node(
+                DA_SID,
+                "DOMAIN ADMINS@EXAMPLE.LOCAL",
+                "Group",
+                properties={"highvalue": True},
+            ),
+        ]
+        return _collection(label, nodes, [Edge(ALICE_SID, DA_SID, "GenericAll")])
+
+    return build("Before", before_enabled), build("After", after_enabled)
+
+
+@pytest.mark.parametrize("disabled_value", [False, "false", 0])
+def test_account_disabled_between_collections_reads_fixed(disabled_value):
+    before, after = _enabled_transition_collections(True, disabled_value)
+    result = diff_collections(before, after)
+    assert [record.status for record in result.paths] == [STATUS_FIXED]
+
+
+def test_account_enabled_between_collections_reads_new():
+    before, after = _enabled_transition_collections(False, True)
+    result = diff_collections(before, after)
+    assert [record.status for record in result.paths] == [STATUS_NEW]
+
+
+def test_explicit_from_disabled_account_transition_stays_present():
+    before, after = _enabled_transition_collections(True, False)
+    result = diff_collections(
+        before, after, sources=["ALICE@EXAMPLE.LOCAL"]
+    )
+    assert [record.status for record in result.paths] == [STATUS_STILL]
+
+
+def test_sid_history_edge_and_path_through_the_histories_object(tmp_path):
+    # Alice carries TEAM's SID in her sIDHistory, so she effectively holds
+    # TEAM's rights: the path runs Alice -> TEAM -> DOMAIN ADMINS.
+    def build(label):
+        folder = tmp_path / label
+        folder.mkdir()
+        _write_json(
+            folder / "collection_users.json",
+            {
+                "data": [
+                    {
+                        "ObjectIdentifier": ALICE_SID,
+                        "Properties": {
+                            "name": "ALICE@EXAMPLE.LOCAL",
+                            "enabled": True,
+                        },
+                        "HasSIDHistory": [
+                            {"ObjectIdentifier": TEAM_SID, "ObjectType": "Group"}
+                        ],
+                    }
+                ],
+                "meta": {"type": "users", "count": 1},
+            },
+        )
+        _write_json(
+            folder / "collection_groups.json",
+            {
+                "data": [
+                    {
+                        "ObjectIdentifier": TEAM_SID,
+                        "Properties": {"name": "TEAM@EXAMPLE.LOCAL"},
+                        "Members": [],
+                        "Aces": [],
+                    },
+                    {
+                        "ObjectIdentifier": DA_SID,
+                        "Properties": {
+                            "name": "DOMAIN ADMINS@EXAMPLE.LOCAL",
+                            "highvalue": True,
+                        },
+                        "Members": [
+                            {"ObjectIdentifier": TEAM_SID, "ObjectType": "Group"}
+                        ],
+                        "Aces": [],
+                    },
+                ],
+                "meta": {"type": "groups", "count": 2},
+            },
+        )
+        return parse_collection([folder], label)
+
+    before = build("before")
+    after = build("after")
+    assert Edge(ALICE_SID, TEAM_SID, "SIDHistory") in before.edges
+    assert Edge(TEAM_SID, ALICE_SID, "SIDHistory") not in before.edges
+    result = diff_collections(before, after)
+    (record,) = result.paths
+    assert record.status == STATUS_STILL
+    assert record.nodes == (ALICE_SID, TEAM_SID, DA_SID)
+    assert record.edge_labels == ("SIDHistory", "MemberOf")
+
+
+def test_explicit_target_by_name_resolves_after_a_rename():
+    def build(label, da_name):
+        nodes = [
+            Node(ALICE_SID, "ALICE@EXAMPLE.LOCAL", "User"),
+            Node(
+                DA_SID,
+                da_name,
+                "Group",
+                properties={"highvalue": True},
+            ),
+        ]
+        return _collection(
+            label, nodes, [Edge(ALICE_SID, DA_SID, "MemberOf")]
+        )
+
+    before = build("Before", "DOMAIN ADMINS@EXAMPLE.LOCAL")
+    after = build("After", "DOMAIN ADMINS RENAMED@EXAMPLE.LOCAL")
+    for target_name in (
+        "DOMAIN ADMINS@EXAMPLE.LOCAL",
+        "DOMAIN ADMINS RENAMED@EXAMPLE.LOCAL",
+    ):
+        result = diff_collections(before, after, targets=[target_name])
+        assert result.before_targets == [DA_SID]
+        assert result.after_targets == [DA_SID]
+        assert [record.status for record in result.paths] == [STATUS_STILL]
+        assert not any("--target" in w for w in result.warnings)
+
+    # A target deleted in the later collection does not come back through
+    # the rename union: the later side stays empty.
+    after_without_da = _collection(
+        "After", [Node(ALICE_SID, "ALICE@EXAMPLE.LOCAL", "User")], []
+    )
+    deleted = diff_collections(
+        before,
+        after_without_da,
+        targets=["DOMAIN ADMINS@EXAMPLE.LOCAL"],
+    )
+    assert deleted.before_targets == [DA_SID]
+    assert deleted.after_targets == []
+
+
+def test_renamed_target_by_old_name_runs_through_the_cli(tmp_path, capsys):
+    def build(label, da_name):
+        folder = tmp_path / label
+        folder.mkdir()
+        _write_json(
+            folder / "collection_users.json",
+            {
+                "data": [
+                    {
+                        "ObjectIdentifier": ALICE_SID,
+                        "Properties": {
+                            "name": "ALICE@EXAMPLE.LOCAL",
+                            "enabled": True,
+                        },
+                    }
+                ],
+                "meta": {"type": "users", "count": 1},
+            },
+        )
+        _write_json(
+            folder / "collection_groups.json",
+            {
+                "data": [
+                    {
+                        "ObjectIdentifier": DA_SID,
+                        "Properties": {"name": da_name, "highvalue": True},
+                        "Members": [],
+                        "Aces": [
+                            {
+                                "PrincipalSID": ALICE_SID,
+                                "PrincipalType": "User",
+                                "RightName": "GenericAll",
+                            }
+                        ],
+                    }
+                ],
+                "meta": {"type": "groups", "count": 1},
+            },
+        )
+        return folder
+
+    before = build("before", "DOMAIN ADMINS@EXAMPLE.LOCAL")
+    after = build("after", "DOMAIN ADMINS RENAMED@EXAMPLE.LOCAL")
+    code = main(
+        [str(before), str(after), "--target", "DOMAIN ADMINS@EXAMPLE.LOCAL"]
+    )
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "STILL PRESENT" in captured.out
+    assert "--target" not in captured.err
+
+
+def test_target_name_reused_by_a_new_object_is_not_still_present():
+    recreated_sid = "S-1-5-21-1111111111-2222222222-3333333333-1512"
+
+    def build(label, targets):
+        nodes = [Node(ALICE_SID, "ALICE@EXAMPLE.LOCAL", "User")]
+        nodes += [
+            Node(sid, name, "Group", properties={"highvalue": True})
+            for sid, name in targets
+        ]
+        edges = [Edge(ALICE_SID, sid, "MemberOf") for sid, _name in targets]
+        return _collection(label, nodes, edges)
+
+    before = build("Before", [(DA_SID, "DOMAIN ADMINS@EXAMPLE.LOCAL")])
+    # Deleted and recreated under the same name, with a new SID.
+    after = build("After", [(recreated_sid, "DOMAIN ADMINS@EXAMPLE.LOCAL")])
+    result = diff_collections(
+        before, after, targets=["DOMAIN ADMINS@EXAMPLE.LOCAL"]
+    )
+    assert result.before_targets == [DA_SID]
+    assert result.after_targets == [recreated_sid]
+    assert sorted(record.status for record in result.paths) == [
+        STATUS_FIXED,
+        STATUS_NEW,
+    ]
+
+    # Renamed original still present, but a new object took its old name:
+    # the name-target must not carry the original SID across as unchanged.
+    after = build(
+        "After",
+        [
+            (DA_SID, "DOMAIN ADMINS RENAMED@EXAMPLE.LOCAL"),
+            (recreated_sid, "DOMAIN ADMINS@EXAMPLE.LOCAL"),
+        ],
+    )
+    result = diff_collections(
+        before, after, targets=["DOMAIN ADMINS@EXAMPLE.LOCAL"]
+    )
+    assert result.before_targets == [DA_SID]
+    assert result.after_targets == [recreated_sid]
+    assert sorted(record.status for record in result.paths) == [
+        STATUS_FIXED,
+        STATUS_NEW,
+    ]
 
 
 def test_genericread_does_not_hide_a_takeover_right_on_the_same_pair():

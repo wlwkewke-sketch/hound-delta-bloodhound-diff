@@ -360,12 +360,17 @@ def _merged_edges(collection: Collection) -> dict[tuple[str, str], str]:
     merged: dict[tuple[str, str], str] = {}
     for pair, labels in grouped.items():
         step_labels = {label for label in labels if label not in _NON_STEP_RIGHTS}
+        if _REPLICATION_PAIR <= labels and not (step_labels & _TOP_RIGHTS):
+            # The pair is a DCSync step in its own right, so it competes
+            # with any other right on the same pair instead of being
+            # hidden by one (and outranks GenericWrite). It does not
+            # displace an existing top right such as GenericAll, which
+            # stays the label (and severity) it had on its own.
+            step_labels.add("DCSync")
         if step_labels:
             merged[pair] = min(
                 step_labels, key=lambda label: (_edge_rank(label), label)
             )
-        elif _REPLICATION_PAIR <= labels:
-            merged[pair] = "DCSync"
     return merged
 
 
@@ -695,10 +700,51 @@ def diff_collections(
 ) -> DiffResult:
     """Diff two collections. ``targets``/``sources`` are explicit id/name lists."""
     warnings: list[str] = []
-    before_target_ids, target_warn = select_targets(before, targets)
-    warnings.extend(target_warn)
-    after_target_ids, target_warn = select_targets(after, targets)
-    warnings.extend(target_warn)
+    if targets:
+        # A name is a lookup key into a SID: resolve it on either side,
+        # then keep the resolved SID on each side where that SID is
+        # present. A renamed target therefore resolves on both sides,
+        # while a deleted one stays absent from the side that lost it.
+        # The cross-side carry below is per target value (see there).
+        before_resolved, before_unresolved = resolve_node_ids(before, targets)
+        after_resolved, after_unresolved = resolve_node_ids(after, targets)
+        before_ids = set(before_resolved)
+        after_ids = set(after_resolved)
+        # Carry a SID resolved on one side to the other only when that
+        # same value did not resolve to a different SID there: if the
+        # name now belongs to a recreated object, the renamed original
+        # must not be reported still present under the reused name.
+        for value in targets:
+            before_value, _ = resolve_node_ids(before, [value])
+            after_value, _ = resolve_node_ids(after, [value])
+            if before_value and not after_value:
+                after_ids.update(before_value)
+            if after_value and not before_value:
+                before_ids.update(after_value)
+        before_target_ids = sorted(
+            node_id for node_id in before_ids if node_id in before.nodes
+        )
+        after_target_ids = sorted(
+            node_id for node_id in after_ids if node_id in after.nodes
+        )
+        for collection, unresolved in (
+            (before, before_unresolved),
+            (after, after_unresolved),
+        ):
+            other_unresolved = (
+                after_unresolved if collection is before else before_unresolved
+            )
+            for value in unresolved:
+                if value in other_unresolved:
+                    warnings.append(
+                        f"{collection.label}: --target {value!r} not found or "
+                        "ambiguous, ignored"
+                    )
+    else:
+        before_target_ids, target_warn = select_targets(before, targets)
+        warnings.extend(target_warn)
+        after_target_ids, target_warn = select_targets(after, targets)
+        warnings.extend(target_warn)
     before_source_ids, source_warn = select_sources(
         before, sources, set(before_target_ids)
     )
@@ -723,11 +769,31 @@ def diff_collections(
     after_beyond: set[tuple[str, str]] = set()
     fixed_candidates = [key for key in before_map if key not in after_map]
     for key, path in _confirm_paths(after, fixed_candidates).items():
+        # With explicit targets, a pair is confirmed only to a target
+        # on the confirming side: a renamed original whose old name a
+        # new object took is not still present under that name.
+        if targets and key[1] not in after_target_ids:
+            continue
+        # With default sources a disabled account is not a source on
+        # that side, so a confirmed path for it must not resurrect it:
+        # disabling the account between collections reads as fixed.
+        # An explicit --from names the account, disabled or not.
+        if not sources:
+            source_node = after.nodes.get(key[0])
+            if source_node is not None and not _account_is_enabled(source_node):
+                continue
         after_map[key] = path
         if len(path.edges) > max_length:
             after_beyond.add(key)
     new_candidates = [key for key in after_map if key not in before_map]
     for key, path in _confirm_paths(before, new_candidates).items():
+        if targets and key[1] not in before_target_ids:
+            continue
+        # Same disabled-source rule on the earlier side.
+        if not sources:
+            source_node = before.nodes.get(key[0])
+            if source_node is not None and not _account_is_enabled(source_node):
+                continue
         before_map[key] = path
         if len(path.edges) > max_length:
             before_beyond.add(key)
